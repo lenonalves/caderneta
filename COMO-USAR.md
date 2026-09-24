@@ -69,7 +69,8 @@ Faça isso **dentro do consultório**, enquanto o médico ainda está falando.
 É quando você lembra de tudo. Vinte minutos depois, no estacionamento, já sumiu metade.
 
 Os campos que mais importam:
-- **Por que fomos** — o sintoma, do jeito que você contaria
+- **Sintomas / por que fomos** — descreva com calma, do jeito que você contaria. Agora tem espaço pra
+  escrever mais — isso vira parte do histórico dela e entra no resumo pro médico.
 - **O que o médico disse** — diagnóstico, receita, orientações, exames pedidos
 - **Retorno** — se marcou, vira compromisso na agenda sozinho
 
@@ -113,6 +114,10 @@ Eles passam a aparecer na tela Início todo dia.
 
 Quando o tratamento acabar, edite o remédio e preencha o campo **Termina**.
 Ele sai da lista de agora e vai pro histórico, sem sumir.
+
+Tem o campo **Sintomas observados** — dá pra voltar e atualizar enquanto ela toma
+o remédio ("ainda com febre", "melhorou"), sem precisar anotar uma consulta nova
+só pra isso. Também ajuda a montar o histórico dela e entra no resumo pro médico.
 
 ### 6. Marcar uma vacina que ela tomou
 

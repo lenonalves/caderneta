@@ -137,6 +137,25 @@ no bloco "Não esquecer" da tela Hoje, acima dos remédios — esse bloco (`dese
 quando não há nenhum recado importante. O filtro do mural por etiqueta é sempre visível; o filtro
 "Importantes" só aparece quando existe pelo menos um recado marcado assim (`desenhaFiltrosMural()`).
 
+### Sintomas: dois campos, dois papéis diferentes
+
+`consultas.motivo` e `remedios.sintomas` são os dois lugares onde dá pra descrever sintomas — de propósito
+em dois campos distintos, não um único "sintomas" compartilhado, porque respondem perguntas diferentes:
+
+- **`consultas.motivo`** (label "Sintomas / por que fomos", `<textarea>`) é o retrato **daquele dia** — o que
+  levou a família ao médico, registrado ali no consultório. Já existia como `<input>` de uma linha; virou
+  `<textarea>` porque descrever sintoma direito não cabe numa linha só.
+- **`remedios.sintomas`** (label "Sintomas observados", `<textarea>`) é **acompanhamento**, atualizável
+  enquanto o remédio está em uso — dá pra editar o mesmo registro de remédio dia a dia pra anotar "ainda com
+  febre", "melhorando", etc., sem precisar criar uma consulta nova pra cada anotação. É um campo diferente
+  de `remedios.motivo` ("Para quê", ex. "Infecção de ouvido" — a razão da prescrição, não os sintomas em si).
+
+Os dois entram em `copiarResumo()` (`Ajustes → Copiar resumo pro médico`): `consultas.motivo` já caía no
+resumo antes (usado como *fallback* de `conduta`); `remedios.sintomas`, quando preenchido, aparece junto da
+linha do remédio ativo (`- {nome} {dose} ({horários}) — sintomas: {texto}`). Nenhum dos dois exigiu mudança
+em `store-firestore.js` nem em `firestore.rules` — são só campos novos dentro de documentos que já existiam
+(`consultas`/`remedios`), gravados pelo `Store.gravarItem` genérico.
+
 ### Carteira de vacinas
 
 `CALENDARIO_VACINAL` (constante no `index.html`) é uma tabela fixa, no código, do calendário nacional de
