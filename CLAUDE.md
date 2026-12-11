@@ -255,6 +255,30 @@ formulário. Mais de 120px (ou um puxão rápido) tenta fechar; menos que isso, 
 focar um `input` abre o teclado no Android, e a maioria das aberturas é só para ler (consulta antiga,
 carteira de vacinas). Ao fechar, o foco volta para o botão que abriu.
 
+**Salvar sempre à vista (`.folha-rodape`):** o botão principal de cada formulário fica num rodapé
+`position:sticky; bottom:0` dentro da folha; botões secundários (Apagar, Baixar alarmes) continuam no
+corpo, depois dele. Dois detalhes que não são óbvios: (1) o sticky do Chrome desconta o `padding-bottom`
+da folha, então `.folha:has(.folha-rodape)` zera esse padding — sem isso o rodapé gruda 28px acima da
+borda e o formulário aparece passando por baixo dele; (2) a sombra de "tem coisa por baixo"
+(`.flutuando`, em `sombraRodape()`) é decidida comparando o rodapé com uma `.rodape-marca` vazia logo
+depois dele (que não é sticky) — se a marca está mais abaixo, o rodapé foi puxado pra cima, ou seja,
+está grudado. Ao criar uma folha de formulário nova, copie o par
+`<div class="folha-rodape">…</div><div class="rodape-marca"></div>`.
+
+**Teclado do celular:** no Chrome Android atual e no Safari do iPhone, o teclado só encolhe a viewport
+*visual*; a folha (`position:fixed; bottom:0`) ficaria atrás dele junto com o Salvar. `ajustarTeclado()`
+escuta `visualViewport` e grava `--teclado` (altura que o teclado come) e `--altura-visivel` no `:root`;
+a `.folha` usa os dois em `bottom` e `max-height`. `scroll-padding-bottom` na folha impede que o campo
+focado fique escondido atrás do próprio rodapé.
+
+**Erro de validação junto do campo:** `erroNoCampo(id, texto)` substitui `aviso()` para campo obrigatório
+vazio (nome do remédio, data da consulta, título do recado…): borda e frase em `--erro` (#B4463A, 5.12:1
+sobre `--papel`, medido), `aria-invalid` + `aria-describedby`, rola até o campo e dá foco (aqui abrir o
+teclado é o que a pessoa quer). A mensagem some sozinha no primeiro `input`/`change` do campo. Devolve
+`false`, então use como `return erroNoCampo(...)` no topo de cada `salvar*()`. `aviso()` continua para o
+que não é de um campo (conta não identificada, alarmes sem horário). Campos obrigatórios levam
+`aria-required="true"`.
+
 ### Movimento: `redesenha()` em vez de `innerHTML =` direto
 
 Toda tela é reconstruída via `innerHTML =` puro (nunca um framework de diffing) — o que significa que uma

@@ -30,6 +30,7 @@
   --rosa:#C93468;
   --rosa-clara:#FCE0ED;
   --rosa-sombra:#A22752;
+  --erro:#B4463A;        /* 5.12:1 sobre --papel, 5.42:1 sobre branco — medido */
   /* Curva com leve "quique" pro momento de soltar o toque — o aperto em
      si continua rápido (Emil), só o retorno ganha um pouco de vida (Jhey). */
   --rebote:cubic-bezier(.34,1.56,.64,1);
@@ -235,6 +236,21 @@ svg{display:block}
 .fundo.on{opacity:1;pointer-events:auto}
 .folha{position:fixed;left:0;right:0;bottom:0;z-index:51;background:var(--papel);border-radius:28px 28px 0 0;max-height:92vh;overflow-y:auto;padding:10px 18px calc(28px + env(safe-area-inset-bottom));transform:translateY(102%);transition:transform .36s cubic-bezier(.2,1.1,.4,1)}
 .folha.on{transform:none}
+/* Com o teclado aberto, --teclado é a altura que ele come da tela (ver
+   ajustarTeclado()): a folha sobe junto e encolhe, pra o rodapé não sumir. */
+.folha{bottom:var(--teclado,0px);max-height:calc(var(--altura-visivel,100vh)*.92);scroll-padding-bottom:96px}
+/* Rodapé fixo com o Salvar: sempre à vista, não importa onde a folha esteja
+   rolada. A sombra só aparece quando tem formulário passando por baixo. */
+/* O sticky do Chrome desconta o padding da folha: sem zerar o de baixo, o rodapé
+   gruda 28px acima da borda e o formulário aparece passando por baixo dele. */
+.folha:has(.folha-rodape){padding-bottom:0}
+.folha-rodape{position:sticky;bottom:0;z-index:2;margin:18px -18px 0;padding:12px 18px calc(12px + env(safe-area-inset-bottom));background:var(--papel);transition:box-shadow .2s}
+.folha:has(.folha-rodape) #folha-conteudo{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.folha-rodape.flutuando{box-shadow:0 -10px 18px -12px color-mix(in srgb, var(--tinta) 35%, transparent)}
+/* Erro de validação junto do campo, não num toast lá embaixo. */
+.campo-erro,.campo-erro:focus{border-color:var(--erro)}
+.erro-campo{display:flex;align-items:flex-start;gap:6px;color:var(--erro);font-size:13px;font-weight:700;margin:6px 2px 0;line-height:1.4;animation:faixaEntra .2s ease-out}
+.erro-campo svg{width:16px;height:16px;flex:none;margin-top:1px;stroke:currentColor;stroke-width:2.2;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .puxador{width:44px;height:5px;border-radius:99px;background:var(--linha);margin:4px auto 16px}
 /* Topo da folha: fica grudado no alto enquanto o formulário rola, pra o X e a
    faixa de "descartar?" estarem sempre à vista. É também a alça de arrastar
@@ -1206,7 +1222,7 @@ function abrirMeuCadastro(){
     <label for="m-nome">Nome completo</label>
     <input id="m-nome" value="${esc(m.nomeCompleto)}" placeholder="Como está no documento">
     <label for="m-apelido">Como você aparece no app</label>
-    <input id="m-apelido" value="${esc(m.apelido)}" placeholder="Papai">
+    <input id="m-apelido" aria-required="true" value="${esc(m.apelido)}" placeholder="Papai">
     <p class="dica">É esse nome que aparece em "anotou" e "deu o remédio".</p>
     <label for="m-parentesco">Parentesco</label>
     <select id="m-parentesco">
@@ -1219,12 +1235,12 @@ function abrirMeuCadastro(){
     <label for="m-pix">Chave pix</label>
     <input id="m-pix" value="${esc(m.pix)}" placeholder="telefone, e-mail ou chave aleatória">
     <p class="dica">Serve pra vocês se acertarem nas despesas. Prefira chave aleatória ou e-mail — não precisa ser o CPF.</p>
-    <div class="btn-linha"><button class="btn" onclick="salvarMeuCadastro(event)">Salvar</button></div>`);
+    <div class="folha-rodape"><button class="btn" onclick="salvarMeuCadastro(event)">Salvar</button></div><div class="rodape-marca"></div>`);
 }
 function salvarMeuCadastro(ev){
   const id = Store.uid();
   if(!id) return aviso('Não consegui identificar sua conta.');
-  if(!val('m-apelido')) return aviso('Escreva como você quer aparecer no app.');
+  if(!val('m-apelido')) return erroNoCampo('m-apelido','Escreva como você quer aparecer no app.');
   semTravar(Store.gravarItem('membros', { id,
     nomeCompleto:val('m-nome'), apelido:val('m-apelido'), parentesco:val('m-parentesco'),
     email: usuario?.email || '', pix:val('m-pix') }));
@@ -1276,7 +1292,7 @@ function abrirFolha(html, opcoes={}){
   folhaAberta = true;
   if(!folhaNaPilha){ history.pushState({folha:true},''); folhaNaPilha = true; }
   // Retrato depois que quem abriu terminar de preencher (gradeHoras, etiquetas...).
-  setTimeout(()=>{ if(folhaAberta) folhaRetrato = retratoFolha(); });
+  setTimeout(()=>{ if(folhaAberta){ folhaRetrato = retratoFolha(); sombraRodape(); } });
   // Foco no título, não no 1º campo: focar um input abre o teclado no Android,
   // e na maioria das vezes a folha é aberta só pra ler (consulta antiga, vacinas).
   // O leitor de tela anuncia o título e o próximo Tab já cai no 1º campo.
@@ -1390,6 +1406,60 @@ document.addEventListener('keydown', e=>{
 })();
 const val = id => ($('#'+id)?.value||'').trim();
 
+/* Validação no lugar do erro: borda + frase logo abaixo do campo, rola até
+   ele e põe o foco lá (aí sim abrir o teclado é o que a pessoa quer). Some
+   sozinho assim que ela mexe no campo. Devolve false pra usar com return. */
+function erroNoCampo(id, texto){
+  const el = $('#'+id);
+  if(!el){ aviso(texto); return false; }
+  const idMsg = id+'-erro';
+  let msg = $('#'+idMsg);
+  if(!msg){
+    msg = document.createElement('p');
+    msg.className='erro-campo'; msg.id=idMsg;
+    el.insertAdjacentElement('afterend', msg);
+  }
+  msg.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg><span></span>';
+  msg.lastChild.textContent = texto;
+  el.classList.add('campo-erro');
+  el.setAttribute('aria-invalid','true');
+  el.setAttribute('aria-describedby', idMsg);
+  const limpar = ()=>{
+    el.classList.remove('campo-erro'); el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby');
+    msg.remove();
+  };
+  el.addEventListener('input', limpar, {once:true});
+  el.addEventListener('change', limpar, {once:true});
+  el.focus({preventScroll:true});
+  el.scrollIntoView({block:'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  return false;
+}
+
+/* Sombra no rodapé só quando ele está "flutuando" sobre o formulário (ainda
+   tem conteúdo por baixo); parado no fim da folha, fica liso. */
+function sombraRodape(){
+  const r = $('#folha .folha-rodape'); if(!r) return;
+  // .rodape-marca fica logo depois do rodapé e não é sticky: se ela está mais
+  // abaixo que o rodapé, ele foi puxado pra cima = está grudado, com coisa por baixo.
+  const marca = r.nextElementSibling;
+  r.classList.toggle('flutuando', marca.getBoundingClientRect().top - r.getBoundingClientRect().bottom > 1);
+}
+$('#folha').addEventListener('scroll', sombraRodape, {passive:true});
+
+/* Teclado do celular: no Android (Chrome atual) e no iPhone ele só encolhe a
+   viewport *visual* — a folha, presa no fundo da tela, ficaria por trás dele
+   junto com o Salvar. Aqui a folha sobe a altura do teclado e encolhe pra caber. */
+function ajustarTeclado(){
+  const vv = window.visualViewport; if(!vv) return;
+  const teclado = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  document.documentElement.style.setProperty('--teclado', teclado+'px');
+  document.documentElement.style.setProperty('--altura-visivel', Math.round(vv.height)+'px');
+  sombraRodape();
+}
+window.visualViewport?.addEventListener('resize', ajustarTeclado);
+window.visualViewport?.addEventListener('scroll', ajustarTeclado);
+ajustarTeclado();
+
 /* Grava sem travar a tela. Offline, a promessa do Firestore só resolve
    quando volta o sinal — por isso nada de await aqui: o cache local já
    aplicou a mudança e a tela atualiza na hora. */
@@ -1414,7 +1484,7 @@ function abrirPerfil(){
     <label for="p-plano">Plano de saúde</label><input id="p-plano" value="${esc(p.plano)}" placeholder="Nome e carteirinha">
     <label for="p-obs">Anotações fixas</label>
     <textarea id="p-obs" placeholder="Peso, altura, o que sempre perguntam...">${esc(p.obs)}</textarea>
-    <div class="btn-linha"><button class="btn" onclick="salvarPerfil(event)">Salvar</button></div>`);
+    <div class="folha-rodape"><button class="btn" onclick="salvarPerfil(event)">Salvar</button></div><div class="rodape-marca"></div>`);
 }
 /* Grava na hora e só troca a marcação no lugar — reabrir a folha inteira
    apagava o que já tinha sido digitado nos outros campos. */
@@ -1433,7 +1503,7 @@ function abrirContatos(){
   abrirFolha(`<h2>Contatos e anotações fixas</h2>
     <p class="dica">Telefones, endereço da clínica, senha do plano — o que vocês dois precisam achar rápido.</p>
     <textarea id="p-obs2" style="min-height:200px;margin-top:12px">${esc(db.perfil.obs)}</textarea>
-    <div class="btn-linha"><button class="btn" onclick="salvarContatos(event)">Salvar</button></div>`);
+    <div class="folha-rodape"><button class="btn" onclick="salvarContatos(event)">Salvar</button></div><div class="rodape-marca"></div>`);
 }
 function salvarContatos(ev){
   semTravar(Store.gravarPerfil({...db.perfil, obs:val('p-obs2')}));
@@ -1464,18 +1534,18 @@ function abrirVacinas(){
 function abrirRegistroVacina(vacina,dose,id){
   const v = id ? db.vacinas.find(x=>x.id===id) : {data:hojeISO()};
   abrirFolha(`<h2>${vacina? esc(vacina) : 'Outra vacina'}${dose? ' · '+esc(dose) : ''}</h2>
-    ${vacina? '' : `<label for="v-nome">Nome da vacina</label><input id="v-nome" placeholder="Ex: Meningo B">
+    ${vacina? '' : `<label for="v-nome">Nome da vacina</label><input id="v-nome" aria-required="true" placeholder="Ex: Meningo B">
     <label for="v-dose">Dose</label><input id="v-dose" placeholder="Dose única, reforço...">`}
-    <label for="v-data">Data que tomou</label><input type="date" id="v-data" value="${esc(v.data)}">
+    <label for="v-data">Data que tomou</label><input type="date" id="v-data" aria-required="true" value="${esc(v.data)}">
     <label for="v-local">Onde</label><input id="v-local" value="${esc(v.local)}" placeholder="Posto de saúde, clínica">
-    <div class="btn-linha"><button class="btn" onclick="salvarVacina('${id||''}','${esc(vacina)}','${esc(dose)}',event)">Salvar</button></div>
+    <div class="folha-rodape"><button class="btn" onclick="salvarVacina('${id||''}','${esc(vacina)}','${esc(dose)}',event)">Salvar</button></div><div class="rodape-marca"></div>
     ${id?`<div class="btn-linha"><button class="btn perigo" onclick="apagar('vacinas','${id}')">Desmarcar</button></div>`:''}`,
     {voltar: abrirVacinas});
 }
 function salvarVacina(id,vacina,dose,ev){
   const nome = vacina || val('v-nome'), rotulo = dose || val('v-dose') || 'Dose';
-  if(!nome) return aviso('Escreva o nome da vacina');
-  if(!val('v-data')) return aviso('Escolha a data');
+  if(!nome) return erroNoCampo('v-nome','Escreva o nome da vacina.');
+  if(!val('v-data')) return erroNoCampo('v-data','Escolha a data em que tomou.');
   semTravar(Store.gravarItem('vacinas', { id: id||uid(), vacina:nome, dose:rotulo, data:val('v-data'), local:val('v-local'), autor:meuNome() }));
   fecharFolha(); comemora(ev,'Vacina registrada');
 }
@@ -1489,7 +1559,7 @@ function abrirConsulta(id){
     <label for="c-esp">Especialidade</label>
     <select id="c-esp">${ESPECIALIDADES.map(e=>`<option ${c.especialidade===e[0]?'selected':''}>${e[0]}</option>`).join('')}</select>
     <div class="dupla">
-      <div><label for="c-data">Data</label><input type="date" id="c-data" value="${esc(c.data)}"></div>
+      <div><label for="c-data">Data</label><input type="date" id="c-data" aria-required="true" value="${esc(c.data)}"></div>
       <div><label for="c-medico">Médico(a)</label><input id="c-medico" value="${esc(c.medico)}" placeholder="Dra. ..."></div>
     </div>
     <label for="c-local">Onde foi</label><input id="c-local" value="${esc(c.local)}" placeholder="Clínica, hospital">
@@ -1501,12 +1571,12 @@ function abrirConsulta(id){
     <label for="c-retorno">Retorno marcado</label><input type="date" id="c-retorno" value="${esc(c.retorno)}">
     <p class="dica">Se preencher, vira um compromisso na agenda automaticamente.</p>
     ${blocoAnexos(id, 'Receita e pedido de exame')}
-    <div class="btn-linha"><button class="btn" onclick="salvarConsulta('${id||''}',event)">Salvar</button></div>
+    <div class="folha-rodape"><button class="btn" onclick="salvarConsulta('${id||''}',event)">Salvar</button></div><div class="rodape-marca"></div>
     ${id?`<div class="btn-linha"><button class="btn perigo" onclick="apagar('consultas','${id}')">Apagar</button></div>`:''}`);
   if(id) carregarAnexos(anexoDonoAtual);
 }
 function salvarConsulta(id,ev){
-  if(!val('c-data')) return aviso('Escolha a data da consulta');
+  if(!val('c-data')) return erroNoCampo('c-data','Escolha a data da consulta.');
   const dados={ id: id||uid(), especialidade:val('c-esp'), data:val('c-data'), medico:val('c-medico'),
     local:val('c-local'), motivo:val('c-motivo'), conduta:val('c-conduta'), retorno:val('c-retorno'), autor: meuNome() };
   semTravar(Store.gravarItem('consultas', dados));
@@ -1536,8 +1606,8 @@ function tocarHora(x){
 }
 function somarHora(){
   const v = $('#hora-livre').value;
-  if(!v) return aviso('Escolha um horário primeiro');
-  if(horas.includes(v)) return aviso('Esse horário já está na lista');
+  if(!v) return erroNoCampo('hora-livre','Escolha um horário primeiro.');
+  if(horas.includes(v)) return erroNoCampo('hora-livre','Esse horário já está na lista.');
   horas = [...horas, v].sort(); gradeHoras();
 }
 /* Espalha N doses no dia a partir do primeiro horário já escolhido
@@ -1554,7 +1624,7 @@ function abrirRemedio(id){
   const r = db.remedios.find(x=>x.id===id) || {inicio:hojeISO(), horarios:[]};
   horas = [...(r.horarios||[])];
   abrirFolha(`<h2>${id?'Remédio':'Novo remédio'}</h2>
-    <label for="r-nome">Nome</label><input id="r-nome" value="${esc(r.nome)}" placeholder="Amoxicilina">
+    <label for="r-nome">Nome</label><input id="r-nome" aria-required="true" value="${esc(r.nome)}" placeholder="Amoxicilina">
     <label for="r-dose">Quanto dar</label><input id="r-dose" value="${esc(r.dose)}" placeholder="5 ml">
     <label>Horários</label>
     <div class="receitas">
@@ -1581,14 +1651,14 @@ function abrirRemedio(id){
     </div>
     <label for="r-obs">Observações</label>
     <textarea id="r-obs" placeholder="Com comida? Guardar na geladeira? Quem receitou?">${esc(r.obs)}</textarea>
-    <div class="btn-linha"><button class="btn" onclick="salvarRemedio('${id||''}',event)">Salvar</button></div>
+    <div class="folha-rodape"><button class="btn" onclick="salvarRemedio('${id||''}',event)">Salvar</button></div><div class="rodape-marca"></div>
     ${id?`<div class="btn-linha"><button class="btn claro" onclick="alarmeRemedio('${id}')">⏰ Baixar alarmes para o celular</button></div>
     <p class="dica">Baixa um arquivo pra abrir e adicionar na agenda do aparelho. Depois de adicionado, toca com o app fechado e sem internet.</p>
     <div class="btn-linha"><button class="btn perigo" onclick="apagar('remedios','${id}')">Apagar</button></div>`:''}`);
   gradeHoras();
 }
 function salvarRemedio(id,ev){
-  if(!val('r-nome')) return aviso('Escreva o nome do remédio');
+  if(!val('r-nome')) return erroNoCampo('r-nome','Escreva o nome do remédio.');
   semTravar(Store.gravarItem('remedios', { id: id||uid(),
     nome:val('r-nome'), dose:val('r-dose'), motivo:val('r-motivo'), sintomas:val('r-sintomas'),
     horarios: [...horas],
@@ -1600,7 +1670,7 @@ function salvarRemedio(id,ev){
 function abrirEvento(id){
   const e = db.eventos.find(x=>x.id===id) || {data:hojeISO(), tipo:'Pediatra'};
   abrirFolha(`<h2>${id?'Compromisso':'Novo compromisso'}</h2>
-    <label for="e-titulo">O que é</label><input id="e-titulo" value="${esc(e.titulo)}" placeholder="Consulta de rotina">
+    <label for="e-titulo">O que é</label><input id="e-titulo" aria-required="true" value="${esc(e.titulo)}" placeholder="Consulta de rotina">
     <label for="e-tipo">Tipo</label>
     <select id="e-tipo">${ESPECIALIDADES.map(x=>`<option ${e.tipo===x[0]?'selected':''}>${x[0]}</option>`).join('')}</select>
     <div class="dupla">
@@ -1610,13 +1680,13 @@ function abrirEvento(id){
     <label for="e-local">Onde</label><input id="e-local" value="${esc(e.local)}" placeholder="Endereço da clínica">
     <label for="e-obs">Lembretes</label>
     <textarea id="e-obs" placeholder="Levar carteirinha, ir em jejum, quem leva">${esc(e.obs)}</textarea>
-    <div class="btn-linha"><button class="btn" onclick="salvarEvento('${id||''}',event)">Salvar</button></div>
+    <div class="folha-rodape"><button class="btn" onclick="salvarEvento('${id||''}',event)">Salvar</button></div><div class="rodape-marca"></div>
     ${id?`<div class="btn-linha"><button class="btn claro" onclick="alarmeEvento('${id}')">⏰ Baixar lembrete para o celular</button></div>
     <p class="dica">Baixa um arquivo pra abrir e adicionar na agenda do aparelho, com aviso na véspera e uma hora antes.</p>
     <div class="btn-linha"><button class="btn perigo" onclick="apagar('eventos','${id}')">Apagar</button></div>`:''}`);
 }
 function salvarEvento(id,ev){
-  if(!val('e-titulo')) return aviso('Dê um nome ao compromisso');
+  if(!val('e-titulo')) return erroNoCampo('e-titulo','Dê um nome ao compromisso.');
   semTravar(Store.gravarItem('eventos', { id: id||uid(),
     titulo:val('e-titulo'), tipo:val('e-tipo'), data:val('e-data'), hora:val('e-hora'),
     local:val('e-local'), obs:val('e-obs'), autor:meuNome() }));
@@ -1638,7 +1708,7 @@ function abrirRecado(id){
   anexoDonoAtual = id ? 'recado:'+id : null;
   anexosAtual = [];
   abrirFolha(`<h2>${id?'Recado':'Novo recado'}</h2>
-    <label for="rc-titulo">Título</label><input id="rc-titulo" value="${esc(r.titulo)}" placeholder="Apresentação do balé">
+    <label for="rc-titulo">Título</label><input id="rc-titulo" aria-required="true" value="${esc(r.titulo)}" placeholder="Apresentação do balé">
     <label>Etiqueta</label>
     <div class="filtros" style="padding-bottom:4px" id="etq-escolha"></div>
     <label for="rc-texto">Recado</label>
@@ -1649,13 +1719,13 @@ function abrirRecado(id){
       <button type="button" class="interruptor" id="rc-importante" aria-pressed="${r.importante?'true':'false'}" onclick="alternarImportante(this)"></button>
     </div>
     ${blocoAnexos(id)}
-    <div class="btn-linha"><button class="btn" onclick="salvarRecado('${id||''}',event)">Salvar</button></div>
+    <div class="folha-rodape"><button class="btn" onclick="salvarRecado('${id||''}',event)">Salvar</button></div><div class="rodape-marca"></div>
     ${id?`<div class="btn-linha"><button class="btn perigo" onclick="apagar('recados','${id}')">Apagar</button></div>`:''}`);
   desenhaEtiquetas();
   if(id) carregarAnexos(anexoDonoAtual);
 }
 function salvarRecado(id,ev){
-  if(!val('rc-titulo')) return aviso('Dê um título ao recado');
+  if(!val('rc-titulo')) return erroNoCampo('rc-titulo','Dê um título ao recado.');
   const dados = { id: id||uid(), titulo:val('rc-titulo'), texto:val('rc-texto'), etiqueta:etiquetaAtual,
     data:val('rc-data')||hojeISO(), importante: $('#rc-importante').getAttribute('aria-pressed')==='true', autor:meuNome() };
   semTravar(Store.gravarItem('recados', dados));
