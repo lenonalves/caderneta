@@ -218,6 +218,43 @@ o método usado foi: desenhar em SVG/HTML, renderizar via Chrome/Edge headless (
 celular só saem certos renderizando dentro de um `<iframe>` com largura CSS fixa, nunca direto na janela
 de topo.
 
+### Folhas: nunca perder o que foi digitado
+
+A folha (`#folha`, aberta por `abrirFolha(html, opcoes)`) tem duas saídas com papéis diferentes:
+
+- **`fecharFolha()`** fecha na hora, sem perguntar — é o que `salvar*()` e `apagar()` chamam depois de
+  gravar. Não use isso para "a pessoa quis sair".
+- **`tentarFecharFolha()`** é a saída "sem querer": toque no `#fundo`, botão X (`#folha-x`), arrastar pra
+  baixo, `Esc` e o botão/gesto de voltar do celular passam todos por aqui. Compara `retratoFolha()` com o
+  retrato tirado na abertura (valores de `input`/`textarea`/`select`, `aria-pressed` e `.hora.on`); se algo
+  mudou, mostra a faixa `#folha-descartar` dentro da própria folha ("Continuar editando" / "Descartar") em
+  vez de `confirm()` nativo. O uso principal é anotar no consultório com pressa — perder uma consulta
+  digitada é o pior erro possível do app.
+
+Ao criar um controle novo dentro de uma folha que guarda estado fora dos campos padrão, garanta que
+`retratoFolha()` o enxergue (use `aria-pressed`, como o interruptor de importante e as etiquetas) — senão
+a mudança não conta como "não salvo". Controles que **já gravam sozinhos no toque** (bichinho) ficam
+dentro de um contêiner com `data-salva-sozinho` para não disparar a pergunta à toa. Pelo mesmo motivo,
+nunca redesenhe a folha inteira chamando `abrir*()` de novo para refletir um toque — isso apaga o que foi
+digitado nos outros campos (era o bug do `escolherBicho()`); atualize só o pedaço que mudou.
+
+**Botão voltar (Android) / gesto de voltar (iPhone):** abrir a folha faz `history.pushState({folha:true})`
+uma única vez (`folhaNaPilha`), e o `popstate` vira `tentarFecharFolha()`. Se a pessoa tem texto não salvo,
+a entrada é empilhada de novo para o próximo "voltar" continuar caindo na folha. `fecharFolha()` faz
+`history.back()` com `ignorarPop` ligado, para não sobrar entrada na pilha (senão o próximo "voltar" não
+faria nada). Folha aberta por cima de outra (`abrirVacinas()` → `abrirRegistroVacina()`) reaproveita a mesma
+entrada e passa `{voltar: abrirVacinas}`: tentar fechar o registro volta pra lista, não fecha tudo. A foto em
+tela cheia (`#visor-foto`) fica por cima e o "voltar" fecha ela primeiro.
+
+**Arrastar para fechar:** pelo topo (`.folha-topo`, que tem `touch-action:none`) sempre; pelo corpo, só com
+a folha rolada no topo, puxando pra baixo e fora de `textarea`/`select` — para não brigar com a rolagem do
+formulário. Mais de 120px (ou um puxão rápido) tenta fechar; menos que isso, volta com `--rebote`.
+
+**Acessibilidade:** `#folha` tem `role="dialog"`/`aria-modal`, e o `h2` de cada folha vira
+`aria-labelledby` automaticamente. O foco vai para o **título**, não para o primeiro campo — de propósito:
+focar um `input` abre o teclado no Android, e a maioria das aberturas é só para ler (consulta antiga,
+carteira de vacinas). Ao fechar, o foco volta para o botão que abriu.
+
 ### Movimento: `redesenha()` em vez de `innerHTML =` direto
 
 Toda tela é reconstruída via `innerHTML =` puro (nunca um framework de diffing) — o que significa que uma

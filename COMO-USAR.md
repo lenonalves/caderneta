@@ -144,6 +144,11 @@ Ajustes → Dados dela, elas ficam sempre visíveis na tela inicial. Numa emerg�
 Aparece uma faixa amarela avisando, e assim que voltar o sinal ele sobe sozinho.
 Você não precisa fazer nada.
 
+**Fechou sem querer? O texto não some.** Se você tocar fora da folha, arrastar
+ela pra baixo, tocar no X ou usar o botão de voltar do celular com algo escrito
+e ainda não salvo, a folha pergunta antes: **Continuar editando** ou
+**Descartar**. Sem nada mudado, ela fecha direto.
+
 **Nada é perdido quando se apaga um remédio antigo.** Ele fica em "Já usou".
 
 **Consulta marcada com data futura já vira compromisso.** Se você anotar uma
