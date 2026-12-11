@@ -185,6 +185,20 @@ svg{display:block}
 .marca{margin-left:auto;width:38px;height:38px;flex:0 0 38px;border-radius:50%;border:2.5px solid var(--linha);display:grid;place-items:center;font-size:17px;color:#fff;transition:transform .2s cubic-bezier(.2,1.6,.5,1),background .2s,border-color .2s}
 .dose.feita .marca{background:var(--menta);border-color:var(--menta);transform:scale(1.06)}
 .marca:active{transform:scale(.86)}
+/* Estado da dose na hora (ver estadoDose()). Cores medidas: tinta2 5.29:1 e
+   lavanda 4.79:1 sobre o fundo de .agora; --erro 4.98:1 sobre o de .atrasada. */
+.dose.agora{background:color-mix(in srgb, var(--lavanda) 8%, #fff);box-shadow:inset 0 0 0 2px var(--lavanda)}
+.dose.agora .dose-hora{color:var(--lavanda)}
+.dose.agora .marca{border-color:var(--lavanda)}
+.dose.atrasada{background:color-mix(in srgb, var(--erro) 6%, #fff);box-shadow:inset 4px 0 0 var(--erro)}
+.dose.atrasada .dose-hora{color:var(--erro)}
+.dose.passou .dose-hora{color:var(--tinta2)}
+.dose-pilula{display:inline-block;vertical-align:2px;margin-left:6px;padding:1px 8px;border-radius:99px;background:var(--lavanda);color:#fff;font-size:11.5px;font-weight:800;letter-spacing:.02em}
+.dose-atraso{display:inline-flex;align-items:center;gap:4px;color:var(--erro);font-weight:700}
+.dose-atraso svg{width:13px;height:13px;stroke:currentColor;stroke-width:2.4;fill:none;stroke-linecap:round}
+.doses-resumo{display:flex;flex-wrap:wrap;gap:4px 12px;margin:-4px 4px 10px;font-size:13.5px;font-weight:700;color:var(--tinta2)}
+.doses-resumo .atrasadas{color:var(--erro)}
+.doses-resumo strong{color:var(--tinta)}
 
 /* ---------- filtros ---------- */
 .filtros{display:flex;gap:8px;overflow-x:auto;padding:2px 4px 14px;scrollbar-width:none}
@@ -699,6 +713,7 @@ const D = {
   cartao:'<rect x="3" y="6" width="18" height="13" rx="2.6"/><path d="M3 10.4h18M6.4 14.4h4"/>',
   repetir:'<path d="M4.4 12a7.6 7.6 0 0 1 12.8-5.6M19.6 12a7.6 7.6 0 0 1-12.8 5.6"/><path d="M17.6 3.6v3.4h-3.4M6.4 20.4v-3.4h3.4"/>',
   lista:'<path d="M8.4 6.6h11.4M8.4 12h11.4M8.4 17.4h11.4"/><circle cx="4.4" cy="6.6" r="1.3"/><circle cx="4.4" cy="12" r="1.3"/><circle cx="4.4" cy="17.4" r="1.3"/>',
+  relogio:'<circle cx="12" cy="12" r="8.4"/><path d="M12 7.4V12l3 2"/>',
   'seta-esq':'<path d="M14.4 5.6 8 12l6.4 6.4"/>',
   'seta-dir':'<path d="M9.6 5.6 16 12l-6.4 6.4"/>'
 };
@@ -747,6 +762,10 @@ function idade(nasc){
   return `${anos} ${anos===1?'ano':'anos'}` + (meses? ` e ${meses} ${meses===1?'mês':'meses'}` : '');
 }
 const remedioAtivo = r => !r.fim || r.fim >= hojeISO();
+function somarDias(iso, dias){
+  const d = new Date(iso+'T12:00'); d.setDate(d.getDate()+dias);
+  return d.toLocaleDateString('sv-SE');
+}
 function somarMeses(iso, meses){
   const d = new Date(iso+'T12:00'); d.setMonth(d.getMonth()+meses);
   return d.toLocaleDateString('sv-SE');
@@ -934,12 +953,45 @@ function desenhaNaoEsquecer(){
 }
 
 /* ---------- doses ---------- */
-function desenhaDoses(){
-  const hoje=hojeISO(), itens=[];
+/* Estado de cada dose de hoje, pra lista responder "o que falta dar agora?".
+   feita · agora (15 min antes até 15 depois) · atrasada (passou dos 15 min) ·
+   depois · passou (só no 1º dia do remédio: um 00:00 do "8 em 8h" cadastrado às
+   10h não é atraso, é de antes da receita — não dá pra saber, então não alarma).
+   A chave das doses (`${id}|${data}|${hora}`) não muda: o outro celular e o
+   worker de push dependem dela. */
+const TOLERANCIA_DOSE = 15;
+const minutosDoDia = (d=new Date()) => d.getHours()*60 + d.getMinutes();
+const minutosDaHora = h => { const [hh,mm]=h.split(':').map(Number); return hh*60+(mm||0); };
+function estadoDose(r, h, feita, hoje, agoraMin){
+  if(feita) return 'feita';
+  const diff = agoraMin - minutosDaHora(h);
+  if(diff > TOLERANCIA_DOSE) return r.inicio===hoje ? 'passou' : 'atrasada';
+  if(diff >= -TOLERANCIA_DOSE) return 'agora';
+  return 'depois';
+}
+const duracao = min => min<60 ? `${min} min`
+  : `${Math.floor(min/60)}h${min%60 ? ' '+String(min%60).padStart(2,'0') : ''}`;
+const textoAtraso = h => 'atrasada há '+duracao(minutosDoDia()-minutosDaHora(h));
+
+function dosesDeHoje(){
+  const hoje=hojeISO(), agoraMin=minutosDoDia(), itens=[];
   db.remedios.filter(r=>remedioAtivo(r) && (!r.inicio || r.inicio<=hoje))
-    .forEach(r=>(r.horarios||[]).forEach(h=>itens.push({r,h})));
+    .forEach(r=>(r.horarios||[]).forEach(h=>{
+      const k=`${r.id}|${hoje}|${h}`, f=db.doses[k];
+      itens.push({r, h, k, f, estado: estadoDose(r,h,f,hoje,agoraMin)});
+    }));
   itens.sort((a,b)=>a.h.localeCompare(b.h));
-  const feitas = itens.filter(i=>db.doses[`${i.r.id}|${hoje}|${i.h}`]).length;
+  return {hoje, itens};
+}
+/* Muda quando algum estado muda (ou vira o dia) — o tique de cada minuto só
+   redesenha a lista inteira nesse caso; senão só troca o "há X min". */
+let assinaturaDoses = '';
+const assinar = (hoje,itens) => hoje+'#'+itens.map(i=>i.k+':'+i.estado).join(',');
+
+function desenhaDoses(){
+  const {hoje, itens} = dosesDeHoje();
+  assinaturaDoses = assinar(hoje,itens);
+  const feitas = itens.filter(i=>i.f).length;
 
   const C = 2*Math.PI*19;
   $('#dose-anel').innerHTML = itens.length ? `
@@ -956,21 +1008,54 @@ function desenhaDoses(){
       <button class="btn claro" onclick="abrirRemedio()">Cadastrar um remédio</button></div>`);
     return;
   }
-  redesenha($('#doses-hoje'), itens.map(i=>{
-    const k=`${i.r.id}|${hoje}|${i.h}`, f=db.doses[k];
-    return `<div class="dose ${f?'feita':''}">
+  // Linha de resumo: atrasadas primeiro (é o que pede ação), depois a da vez.
+  const atrasadas = itens.filter(i=>i.estado==='atrasada').length;
+  const daVez = itens.find(i=>i.estado==='agora') || itens.find(i=>i.estado==='depois');
+  const partes = [];
+  if(atrasadas) partes.push(`<span class="atrasadas">${atrasadas} ${atrasadas>1?'doses atrasadas':'dose atrasada'}</span>`);
+  if(daVez) partes.push(daVez.estado==='agora'
+    ? `<span>Agora: <strong>${esc(daVez.r.nome)}</strong> das ${esc(daVez.h)}</span>`
+    : `<span>Próxima: <strong>${esc(daVez.r.nome)}</strong> às ${esc(daVez.h)}</span>`);
+  else {
+    // Acabaram as de hoje: à noite a pergunta é "e a próxima, quando é?" —
+    // muitas vezes o 00:00 do "8 em 8h", que já é amanhã.
+    const amanha = somarDias(hoje,1);
+    const prox = db.remedios.filter(r=>(!r.fim || r.fim>=amanha) && (!r.inicio || r.inicio<=amanha))
+      .flatMap(r=>(r.horarios||[]).map(h=>({r,h}))).sort((a,b)=>a.h.localeCompare(b.h))[0];
+    if(prox) partes.push(`<span>Próxima: <strong>${esc(prox.r.nome)}</strong> amanhã às ${esc(prox.h)}</span>`);
+  }
+  const resumo = partes.length ? `<p class="doses-resumo">${partes.join('')}</p>` : '';
+
+  redesenha($('#doses-hoje'), resumo + itens.map(i=>{
+    const {k,f,estado} = i;
+    let sub = esc(i.r.dose||'');
+    if(f) sub += ' · deu '+esc(f.por);
+    else if(estado==='atrasada') sub += `${sub?' · ':''}<span class="dose-atraso">${ico('relogio')}<span data-atraso="${esc(i.h)}">${textoAtraso(i.h)}</span></span>`;
+    else if(estado==='passou') sub += `${sub?' · ':''}não marcada`;
+    return `<div class="dose ${estado}">
       <div class="dose-hora">${esc(i.h)}</div>
       <div>
-        <div class="dose-nome">${esc(i.r.nome)}</div>
-        <div class="dose-sub">${esc(i.r.dose||'')}${f? ' · deu '+esc(f.por) : ''}</div>
+        <div class="dose-nome">${esc(i.r.nome)}${estado==='agora'?'<span class="dose-pilula">agora</span>':''}</div>
+        <div class="dose-sub">${sub}</div>
       </div>
-      <button class="marca" onclick="marcarDose('${k}',event)" aria-label="${f?'Desmarcar dose':'Marcar dose'}">${f?'✓':''}</button>
+      <button class="marca" onclick="marcarDose('${k}',event)" aria-label="${f?'Desmarcar dose':'Marcar dose'} de ${esc(i.r.nome)} das ${esc(i.h)}">${f?'✓':''}</button>
     </div>`;
   }).join(''));
 }
+/* Tique de cada minuto (e na volta do app pro primeiro plano). */
+function atualizarDoses(){
+  if(!db?.remedios) return;
+  const {hoje, itens} = dosesDeHoje();
+  if(assinar(hoje,itens)!==assinaturaDoses) return desenhaDoses();
+  document.querySelectorAll('#doses-hoje [data-atraso]').forEach(el=>{ el.textContent = textoAtraso(el.dataset.atraso); });
+}
 function marcarDose(k,ev){
   if(db.doses[k]) semTravar(Store.apagarDose(k));
-  else { semTravar(Store.gravarDose(k,{t:agora(), por:meuNome()||'alguém'})); faiscas(ev,['💜','✨','⭐']); }
+  else {
+    semTravar(Store.gravarDose(k,{t:agora(), por:meuNome()||'alguém'}));
+    faiscas(ev,['💜','✨','⭐']);
+    navigator.vibrate?.(15);   // retorno tátil no Android; o iPhone ignora
+  }
 }
 
 /* ---------- eventos ---------- */
@@ -1974,7 +2059,9 @@ function olharDoses(){
     }
   }));
 }
-setInterval(olharDoses, 60000);
+setInterval(()=>{ olharDoses(); atualizarDoses(); }, 60000);
+// No celular o setInterval dorme com o app em segundo plano: ao voltar, acerta na hora.
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) atualizarDoses(); });
 
 /* --- compromisso amanhã, uma vez por dia --- */
 function olharVespera(){

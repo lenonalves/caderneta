@@ -137,6 +137,24 @@ no bloco "Não esquecer" da tela Hoje, acima dos remédios — esse bloco (`dese
 quando não há nenhum recado importante. O filtro do mural por etiqueta é sempre visível; o filtro
 "Importantes" só aparece quando existe pelo menos um recado marcado assim (`desenhaFiltrosMural()`).
 
+### Doses de hoje: atrasada, agora, próxima
+
+`desenhaDoses()` (bloco "Remédios de hoje" da Início) classifica cada dose do dia com `estadoDose()`:
+`feita`, `agora` (de 15 min antes até 15 min depois do horário, `TOLERANCIA_DOSE`), `atrasada` (passou
+disso sem marcar), `depois`, e `passou` — este último só no **dia em que o remédio começa**
+(`r.inicio===hoje`): ali uma dose já passada pode ser de antes da receita (o 00:00 gerado pelo atalho
+"8 em 8h" num remédio cadastrado às 10h), e o app não guarda a hora em que o remédio foi cadastrado, então
+ela aparece neutra ("não marcada") em vez de alarmar. Acima da lista, uma linha resume: quantas atrasadas
+e a dose da vez ("Agora: …" / "Próxima: …"); depois da última dose do dia, mostra a primeira de amanhã.
+
+A chave de cada dose continua `${id}|${data}|${hora}` — o outro celular e o worker de push dependem desse
+formato, não mude. O tique de 1 minuto (`atualizarDoses()`, no mesmo `setInterval` de `olharDoses()`, e
+também no `visibilitychange`, porque o timer dorme com o app em segundo plano) compara uma assinatura dos
+estados (`assinaturaDoses`, que inclui a data): só redesenha a lista se algum estado mudou ou virou o dia;
+senão troca no lugar só o texto "atrasada há X" (`[data-atraso]`), sem a animação de `redesenha()`. Antes
+disso a lista nem trocava de dia sozinha à meia-noite. Marcar a dose chama `navigator.vibrate?.(15)`
+(Android; iPhone ignora).
+
 ### Sintomas: dois campos, dois papéis diferentes
 
 `consultas.motivo` e `remedios.sintomas` são os dois lugares onde dá pra descrever sintomas — de propósito
