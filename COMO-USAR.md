@@ -159,7 +159,9 @@ compromisso. Só some de "Última consulta" até o dia chegar.
 **Fotos só depois de salvar.** Num recado ou consulta novo, salve primeiro — a
 opção de anexar foto aparece depois, ao reabrir o registro já salvo.
 
-**Apagar apaga dos dois celulares.** Não é só do seu. Por isso ele pergunta antes.
+**Apagar apaga dos dois celulares.** Não é só do seu. Por isso, depois de apagar, aparece
+embaixo um aviso com **Desfazer** por alguns segundos — tocou sem querer, é só tocar
+ali que volta tudo. Passado esse tempo, apaga de vez.
 Apagar um recado ou uma consulta apaga as fotos anexadas nele também.
 
 **Se trocar de celular:** instala de novo, faz login com a mesma conta, e está

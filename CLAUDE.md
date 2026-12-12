@@ -297,6 +297,27 @@ teclado é o que a pessoa quer). A mensagem some sozinha no primeiro `input`/`ch
 que não é de um campo (conta não identificada, alarmes sem horário). Campos obrigatórios levam
 `aria-required="true"`.
 
+### Apagar com Desfazer (sem `confirm()` nativo)
+
+Não existe mais `confirm()` no app. Apagar um registro (`apagar(lista,id)`) ou uma foto (`apagarAnexo(id)`)
+tira o item da tela na hora e mostra o toast com **Desfazer** por `TEMPO_DESFAZER` (6 s); só quando o tempo
+acaba é que `Store.apagarItem`/`apagarAnexosDe`/`apagarAnexo` é chamado (`adiarExclusao()`). Desfazer,
+portanto, não precisa recriar nada no banco — nada foi apagado ainda. Consequências deliberadas:
+
+- **Enquanto pendente, o item precisa continuar escondido mesmo se o outro celular sincronizar.** Por isso o
+  callback de `Store.ouvir()` guarda o que chegou em `dbBruto` e põe em `db` só `semPendentes(dbBruto)`.
+  Desfazer é só `db = semPendentes(dbBruto); desenhar()`. Fotos pendentes também são filtradas em
+  `carregarAnexos()`, para não reaparecerem ao reabrir a consulta.
+- **Um Desfazer por vez:** um segundo "apagar" dentro da janela efetiva o anterior na hora.
+- **Fechar o app antes dos 6 s cancela a exclusão** — preferimos não apagar a apagar sem querer.
+- Um `aviso()` comum que chegue durante a janela substitui o toast e some com o botão; a exclusão ainda
+  acontece no fim do prazo.
+
+`aviso(texto, {rotulo, fazer, ms})` é o toast com ação (o `#toast` só recebe toque, `.com-acao`, quando tem
+botão; alvo de 44px). Para o que não tem Desfazer (hoje só **Sair da conta**), use
+`confirmar({titulo, texto, sim})`, que devolve uma `Promise<boolean>` e abre uma folha curta com Cancelar
+(foco inicial, opção segura) e o botão de ação.
+
 ### Movimento: `redesenha()` em vez de `innerHTML =` direto
 
 Toda tela é reconstruída via `innerHTML =` puro (nunca um framework de diffing) — o que significa que uma
@@ -346,7 +367,8 @@ do `index.html`:
   não explica nada ao usuário.
 - **Exclusão em cascata é manual**: o Firestore não apaga subdocumentos sozinho. `apagar(lista,id)` olha
   `DONO_ANEXO` (`{consultas:'consulta', recados:'recado'}`) e, se a lista apagada tiver anexos possíveis,
-  chama `Store.apagarAnexosDe(dono)` — que busca e apaga cada anexo daquele dono — antes de fechar a folha.
+  chama `Store.apagarAnexosDe(dono)` — que busca e apaga cada anexo daquele dono — junto com o item, quando a
+  janela de Desfazer acaba (ver "Apagar com Desfazer").
   Esquecer esse passo ao criar uma nova entidade "dona" de fotos deixa anexos órfãos ocupando espaço para
   sempre, sem aparecer em lugar nenhum da interface.
 

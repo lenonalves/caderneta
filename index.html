@@ -393,6 +393,16 @@ textarea{min-height:90px;resize:vertical;line-height:1.55}
 #offline.on{transform:none}
 #toast{position:fixed;left:50%;bottom:calc(116px + env(safe-area-inset-bottom));transform:translate(-50%,18px);background:var(--tinta);color:#fff;padding:11px 18px;border-radius:99px;font-weight:700;font-size:14px;z-index:70;opacity:0;pointer-events:none;transition:.28s cubic-bezier(.2,1.4,.5,1);max-width:86vw;text-align:center}
 #toast.on{opacity:1;transform:translate(-50%,0)}
+/* Toast com botão (Desfazer): só aí ele recebe toque. Alvo de 44px de altura.
+   --rosa-clara sobre --tinta: 9.1:1, medido. */
+#toast.com-acao{display:flex;align-items:center;gap:4px;padding:2px 4px 2px 18px;pointer-events:auto;text-align:left;width:max-content}
+#toast.com-acao .toast-texto{white-space:nowrap}
+#toast.com-acao:not(.on){pointer-events:none}
+.toast-acao{min-height:44px;padding:0 14px;border-radius:99px;color:var(--rosa-clara);font-weight:800;font-size:14px;text-decoration:underline;text-underline-offset:3px;white-space:nowrap;transition:transform .26s var(--rebote),background .2s}
+.toast-acao:active{transform:scale(.92);background:color-mix(in srgb, #fff 14%, transparent);transition-duration:.08s;transition-timing-function:ease-out}
+/* Confirmação no estilo do app (confirmar()): uma folha curta. */
+.confirmar p.dica{font-size:14.5px;margin:4px 2px 18px}
+
 .faisca{position:fixed;z-index:69;pointer-events:none;font-size:19px;animation:sobe-some 1.05s ease-out forwards}
 @keyframes sobe-some{0%{opacity:1;transform:translate(0,0) scale(.4)}30%{opacity:1;transform:translate(var(--dx),-38px) scale(1.12)}100%{opacity:0;transform:translate(calc(var(--dx)*1.7),-124px) scale(.7) rotate(28deg)}}
 
@@ -650,7 +660,7 @@ addEventListener('unhandledrejection', function(e){
   <button type="button" id="visor-fechar" class="visor-fechar" onclick="fecharFoto()" aria-label="Fechar foto"><svg viewBox="0 0 24 24" class="ic"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   <img id="visor-img" src="" alt="Foto">
 </div>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="toast" role="status" aria-live="polite"><span class="toast-texto"></span><button type="button" class="toast-acao" hidden></button></div>
 
 <script type="module">
 import { Store } from './store-firestore.js';
@@ -840,7 +850,7 @@ Store.aoTrocarUsuario(u=>{
   if(!ouvindo){
     ouvindo = true;
     Store.ouvir((novo, parte)=>{
-      db = novo;
+      dbBruto = novo; db = semPendentes(novo);
       if(!carregou){ carregou = true; mostrar('app'); }
       if(parte==='perfil' && !perguntou && !db.perfil.nome){ perguntou=true; setTimeout(abrirPerfil,600); }
       if(parte==='membros') registrarAparelho();
@@ -869,7 +879,10 @@ $('#btn-entrar').onclick = async ()=>{
   finally{ $('#btn-entrar').disabled = false; }
 };
 $('#login-senha').addEventListener('keydown', e=>{ if(e.key==='Enter') $('#btn-entrar').click(); });
-function sairDaConta(){ if(confirm('Sair desta conta neste aparelho?')){ Store.sair(); carregou=false; } }
+function sairDaConta(){
+  confirmar({titulo:'Sair desta conta?', texto:'Neste aparelho. Os dados continuam guardados e o outro celular não é afetado.', sim:'Sair'})
+    .then(ok=>{ if(ok){ Store.sair(); carregou=false; } });
+}
 
 /* ---------- navegação ---------- */
 let telaAtual='hoje', filtroEsp='Tudo';
@@ -1834,7 +1847,8 @@ function blocoAnexos(id, rotulo='Fotos'){
 async function carregarAnexos(dono){
   const cont = $('#lista-anexos');
   if(cont) cont.innerHTML = '<div class="anexo-esqueleto osso"></div><div class="anexo-esqueleto osso"></div>';
-  anexosAtual = await Store.listarAnexos(dono).catch(()=>[]);
+  // Foto com exclusão pendente (Desfazer ainda na tela) não reaparece ao reabrir.
+  anexosAtual = (await Store.listarAnexos(dono).catch(()=>[])).filter(a=>!pendentes.has('anexos:'+a.id));
   desenhaAnexos();
 }
 function desenhaAnexos(){
@@ -1860,10 +1874,16 @@ function enviarAnexo(ev){
     .catch(()=>aviso('Não consegui ler essa imagem.'));
 }
 function apagarAnexo(id){
-  if(!confirm('Apagar esta foto?')) return;
-  semTravar(Store.apagarAnexo(id));
+  const foto = anexosAtual.find(a=>a.id===id); if(!foto) return;
+  const dono = anexoDonoAtual;
   anexosAtual = anexosAtual.filter(a=>a.id!==id);
   desenhaAnexos();
+  adiarExclusao('anexos:'+id,
+    ()=>semTravar(Store.apagarAnexo(id)),
+    ()=>{ // só redesenha se a mesma consulta/recado ainda está aberta
+      if(anexoDonoAtual===dono && !anexosAtual.some(a=>a.id===id)){ anexosAtual=[...anexosAtual, foto]; desenhaAnexos(); }
+    },
+    'Foto apagada');
 }
 let fotoFocoAnterior = null;
 function verFoto(id){
@@ -1917,11 +1937,71 @@ async function comprimirAdaptativo(arquivo){
 }
 const comprimirMiniatura = arquivo => comprimirImagem(arquivo, 160, .6);
 
+/* ---------- apagar com Desfazer ----------
+   Nada de confirm(): o item some da tela na hora e o toast oferece "Desfazer"
+   por 6 s. Só quando o tempo acaba é que Store.apagar* é chamado — tocar em
+   Desfazer não precisa "desapagar" nada no banco, porque nada foi apagado.
+   Enquanto pendente, semPendentes() filtra o item de tudo que vem de
+   Store.ouvir(), senão a próxima sincronização (do outro celular) traria ele
+   de volta. Se o app for fechado antes dos 6 s, a exclusão simplesmente não
+   acontece — melhor que apagar sem querer. Um segundo "apagar" dentro da
+   janela efetiva o anterior na hora (um Desfazer por vez, o do mais recente). */
+const TEMPO_DESFAZER = 6000;
+const NOME_APAGADO = { consultas:'Consulta apagada', remedios:'Remédio apagado', eventos:'Compromisso apagado',
+  recados:'Recado apagado', vacinas:'Vacina desmarcada' };
+let dbBruto = null;                 // o que chegou do Store, sem filtro
+const pendentes = new Map();        // 'lista:id' -> {efetivar, timer}
+
+function semPendentes(base){
+  if(!base) return base;
+  const fora = {};
+  pendentes.forEach((_,k)=>{ const [l,id]=k.split(':'); (fora[l] ||= new Set()).add(id); });
+  if(!Object.keys(fora).length) return base;
+  const copia = {...base};
+  for(const l in fora) if(Array.isArray(copia[l])) copia[l] = copia[l].filter(x=>!fora[l].has(x.id));
+  return copia;
+}
+function efetivarPendentes(){ [...pendentes.values()].forEach(p=>p.efetivar()); }
+
+function adiarExclusao(chave, efetivar, desfazer, texto){
+  efetivarPendentes();
+  const p = { efetivar: ()=>{ clearTimeout(p.timer); if(pendentes.delete(chave)) efetivar(); } };
+  p.timer = setTimeout(p.efetivar, TEMPO_DESFAZER);
+  pendentes.set(chave, p);
+  aviso(texto, { rotulo:'Desfazer', ms:TEMPO_DESFAZER, fazer: ()=>{
+    clearTimeout(p.timer);
+    if(pendentes.delete(chave)){ desfazer(); aviso('Desfeito'); }
+  }});
+}
+
 function apagar(lista,id){
-  if(!confirm('Apagar este registro? Some dos dois celulares.')) return;
-  semTravar(Store.apagarItem(lista,id));
-  if(DONO_ANEXO[lista]) semTravar(Store.apagarAnexosDe(`${DONO_ANEXO[lista]}:${id}`));
-  fecharFolha(); aviso('Apagado');
+  adiarExclusao(lista+':'+id,
+    ()=>{
+      semTravar(Store.apagarItem(lista,id));
+      if(DONO_ANEXO[lista]) semTravar(Store.apagarAnexosDe(`${DONO_ANEXO[lista]}:${id}`));
+    },
+    ()=>{ db = semPendentes(dbBruto || db); desenhar(); },
+    NOME_APAGADO[lista] || 'Apagado');
+  db = semPendentes(dbBruto || db);
+  fecharFolha(); desenhar();
+}
+
+/* Confirmação no estilo do app, para o que não tem Desfazer (sair da conta).
+   Uma folha curta; foco no Cancelar, que é a opção segura. */
+function confirmar({titulo, texto, sim='Confirmar', perigo=true}){
+  return new Promise(resolve=>{
+    let respondeu = false;
+    const responder = ok => { if(respondeu) return; respondeu = true; fecharFolha(); resolve(ok); };
+    abrirFolha(`<div class="confirmar"><h2>${esc(titulo)}</h2>
+      ${texto?`<p class="dica">${esc(texto)}</p>`:''}
+      <div class="btn-linha">
+        <button type="button" class="btn claro" id="confirmar-nao">Cancelar</button>
+        <button type="button" class="btn ${perigo?'perigo':''}" id="confirmar-sim">${esc(sim)}</button>
+      </div></div>`);
+    $('#confirmar-nao').onclick = ()=>responder(false);
+    $('#confirmar-sim').onclick = ()=>responder(true);
+    $('#confirmar-nao').focus({preventScroll:true});
+  });
 }
 
 $('#btn-mais').onclick = ()=>{
@@ -2140,7 +2220,18 @@ function alarmeEvento(id){
 
 /* ---------- mimos ---------- */
 let tid;
-function aviso(t){ const el=$('#toast'); el.textContent=t; el.classList.add('on'); clearTimeout(tid); tid=setTimeout(()=>el.classList.remove('on'),2400); }
+/* aviso(texto) ou aviso(texto, {rotulo, fazer, ms}) — com ação, o toast ganha um
+   botão (ex.: Desfazer) e fica mais tempo na tela. */
+function aviso(t, acao){
+  const el=$('#toast'), btn=el.querySelector('.toast-acao');
+  el.querySelector('.toast-texto').textContent=t;
+  btn.hidden = !acao;
+  el.classList.toggle('com-acao', !!acao);
+  btn.onclick = acao ? ()=>{ el.classList.remove('on'); acao.fazer(); } : null;
+  if(acao) btn.textContent = acao.rotulo;
+  el.classList.add('on'); clearTimeout(tid);
+  tid=setTimeout(()=>el.classList.remove('on'), acao?.ms || 2400);
+}
 function faiscas(ev,emos){
   const x = ev?.clientX ?? innerWidth/2, y = ev?.clientY ?? innerHeight/2;
   for(let i=0;i<7;i++){
