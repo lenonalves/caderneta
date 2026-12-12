@@ -723,6 +723,7 @@ const D = {
   cartao:'<rect x="3" y="6" width="18" height="13" rx="2.6"/><path d="M3 10.4h18M6.4 14.4h4"/>',
   repetir:'<path d="M4.4 12a7.6 7.6 0 0 1 12.8-5.6M19.6 12a7.6 7.6 0 0 1-12.8 5.6"/><path d="M17.6 3.6v3.4h-3.4M6.4 20.4v-3.4h3.4"/>',
   lista:'<path d="M8.4 6.6h11.4M8.4 12h11.4M8.4 17.4h11.4"/><circle cx="4.4" cy="6.6" r="1.3"/><circle cx="4.4" cy="12" r="1.3"/><circle cx="4.4" cy="17.4" r="1.3"/>',
+  galeria:'<rect x="3.6" y="4.6" width="16.8" height="14.8" rx="3"/><circle cx="9" cy="9.8" r="1.7"/><path d="M3.8 17l5-4.6 3.6 3.2 2.6-2.2 5.2 4.4"/>',
   relogio:'<circle cx="12" cy="12" r="8.4"/><path d="M12 7.4V12l3 2"/>',
   'seta-esq':'<path d="M14.4 5.6 8 12l6.4 6.4"/>',
   'seta-dir':'<path d="M9.6 5.6 16 12l-6.4 6.4"/>'
@@ -1369,7 +1370,9 @@ function retratoFolha(){
   const toques = [...c.querySelectorAll('[aria-pressed],.hora')]
     .filter(el=>!el.closest('[data-salva-sozinho]'))
     .map(el=>el.getAttribute('aria-pressed') ?? el.classList.contains('on'));
-  return JSON.stringify([campos,toques]);
+  // Num item novo, foto tirada também é "não salvo": descartar apaga ela.
+  const fotos = donoProvisorio ? anexosAtual.length : 0;
+  return JSON.stringify([campos,toques,fotos]);
 }
 const folhaMudou = () => folhaAberta && retratoFolha()!==folhaRetrato;
 
@@ -1399,6 +1402,7 @@ function abrirFolha(html, opcoes={}){
 /* Fecha de verdade, sem perguntar — é o que Salvar/Apagar chamam. */
 function fecharFolha(){
   if(!folhaAberta) return;
+  limparProvisorio();   // não salvou (salvar*() zera donoProvisorio antes de chamar aqui)
   folhaAberta = false; folhaVoltar = null;
   const f = $('#folha');
   f.classList.remove('on','arrastando'); $('#fundo').classList.remove('on');
@@ -1651,8 +1655,7 @@ function salvarVacina(id,vacina,dose,ev){
 /* ---------- consulta ---------- */
 function abrirConsulta(id){
   const c = db.consultas.find(x=>x.id===id) || {data:hojeISO(), especialidade:'Pediatra'};
-  anexoDonoAtual = id ? 'consulta:'+id : null;
-  anexosAtual = [];
+  const idFinal = prepararAnexos('consulta', id);
   abrirFolha(`<h2>${id?'Consulta':'Nova consulta'}</h2>
     <label for="c-esp">Especialidade</label>
     <select id="c-esp">${ESPECIALIDADES.map(e=>`<option ${c.especialidade===e[0]?'selected':''}>${e[0]}</option>`).join('')}</select>
@@ -1668,8 +1671,8 @@ function abrirConsulta(id){
     <textarea id="c-conduta" placeholder="Diagnóstico, receita, orientações, exames pedidos">${esc(c.conduta)}</textarea>
     <label for="c-retorno">Retorno marcado</label><input type="date" id="c-retorno" value="${esc(c.retorno)}">
     <p class="dica">Se preencher, vira um compromisso na agenda automaticamente.</p>
-    ${blocoAnexos(id, 'Receita e pedido de exame')}
-    <div class="folha-rodape"><button class="btn" onclick="salvarConsulta('${id||''}',event)">Salvar</button></div><div class="rodape-marca"></div>
+    ${blocoAnexos('Receita e pedido de exame')}
+    <div class="folha-rodape"><button class="btn" onclick="salvarConsulta('${idFinal}',event)">Salvar</button></div><div class="rodape-marca"></div>
     ${id?`<div class="btn-linha"><button class="btn perigo" onclick="apagar('consultas','${id}')">Apagar</button></div>`:''}`);
   if(id) carregarAnexos(anexoDonoAtual);
 }
@@ -1682,6 +1685,7 @@ function salvarConsulta(id,ev){
     semTravar(Store.gravarItem('eventos', {id:uid(), data:dados.retorno, hora:'', tipo:dados.especialidade,
       titulo:'Retorno · '+dados.especialidade, local:dados.local, obs:'', autor:meuNome()}));
   }
+  donoProvisorio = null;   // salvou: as fotos já tiradas passam a ter dono de verdade
   fecharFolha(); comemora(ev,'Consulta guardada');
 }
 
@@ -1803,8 +1807,7 @@ function alternarImportante(btn){ btn.setAttribute('aria-pressed', btn.getAttrib
 function abrirRecado(id){
   const r = db.recados.find(x=>x.id===id) || {data:hojeISO(), etiqueta:'Outro', importante:false};
   etiquetaAtual = r.etiqueta;
-  anexoDonoAtual = id ? 'recado:'+id : null;
-  anexosAtual = [];
+  const idFinal = prepararAnexos('recado', id);
   abrirFolha(`<h2>${id?'Recado':'Novo recado'}</h2>
     <label for="rc-titulo">Título</label><input id="rc-titulo" aria-required="true" value="${esc(r.titulo)}" placeholder="Apresentação do balé">
     <label>Etiqueta</label>
@@ -1816,8 +1819,8 @@ function abrirRecado(id){
       <div><label>Marcar como importante</label><div class="dica" style="margin:2px 0 0">Fica fixado no topo do mural e aparece na tela Início, no bloco "Não esquecer".</div></div>
       <button type="button" class="interruptor" id="rc-importante" aria-pressed="${r.importante?'true':'false'}" onclick="alternarImportante(this)"></button>
     </div>
-    ${blocoAnexos(id)}
-    <div class="folha-rodape"><button class="btn" onclick="salvarRecado('${id||''}',event)">Salvar</button></div><div class="rodape-marca"></div>
+    ${blocoAnexos()}
+    <div class="folha-rodape"><button class="btn" onclick="salvarRecado('${idFinal}',event)">Salvar</button></div><div class="rodape-marca"></div>
     ${id?`<div class="btn-linha"><button class="btn perigo" onclick="apagar('recados','${id}')">Apagar</button></div>`:''}`);
   desenhaEtiquetas();
   if(id) carregarAnexos(anexoDonoAtual);
@@ -1827,6 +1830,7 @@ function salvarRecado(id,ev){
   const dados = { id: id||uid(), titulo:val('rc-titulo'), texto:val('rc-texto'), etiqueta:etiquetaAtual,
     data:val('rc-data')||hojeISO(), importante: $('#rc-importante').getAttribute('aria-pressed')==='true', autor:meuNome() };
   semTravar(Store.gravarItem('recados', dados));
+  donoProvisorio = null;
   fecharFolha(); comemora(ev,'Recado guardado');
 }
 
@@ -1836,12 +1840,42 @@ function salvarRecado(id,ev){
    mural baixaria todas as fotos de uma vez. */
 const DONO_ANEXO = { consultas:'consulta', recados:'recado' };
 
-function blocoAnexos(id, rotulo='Fotos'){
-  if(!id) return `<p class="dica" style="margin-top:16px">Salve primeiro pra poder anexar fotos.</p>`;
+/* Foto já na criação: um item novo ganha o id na hora em que a folha abre, e
+   as fotos são gravadas com esse dono antes mesmo do item existir no banco
+   (nada no Store nem nas regras exige o documento-pai). Enquanto não salvar,
+   o dono é "provisório": se a folha for descartada, as fotos tiradas são
+   apagadas (limparProvisorio), pra não sobrar anexo órfão no Firestore. */
+let donoProvisorio = null, fotosNoProvisorio = 0;
+const donosDescartados = new Set();   // pra foto que termina de comprimir depois do descarte
+
+function prepararAnexos(tipo, id){
+  limparProvisorio();   // segurança: outra folha nova não salva sendo substituída
+  const idFinal = id || uid();
+  anexoDonoAtual = tipo+':'+idFinal;
+  anexosAtual = [];
+  donoProvisorio = id ? null : anexoDonoAtual; fotosNoProvisorio = 0;
+  return idFinal;
+}
+function limparProvisorio(){
+  if(!donoProvisorio) return;
+  const dono = donoProvisorio; donoProvisorio = null;
+  donosDescartados.add(dono);
+  // Conta as tiradas, não as que estão na tela: uma apagada com Desfazer pendente
+  // também precisa sumir se a pessoa desfizer depois de descartar a folha.
+  if(fotosNoProvisorio) semTravar(Store.apagarAnexosDe(dono));
+}
+
+/* Dois botões: "Tirar foto" abre a câmera direto (capture), "Da galeria" pega
+   uma já tirada — com capture sozinho o Android não oferece a galeria. */
+function blocoAnexos(rotulo='Fotos'){
   return `<label>${rotulo}</label>
     <div class="anexos" id="lista-anexos"></div>
+    <input type="file" accept="image/*" capture="environment" id="anexo-camera" hidden onchange="enviarAnexo(event)">
     <input type="file" accept="image/*" id="anexo-arquivo" hidden onchange="enviarAnexo(event)">
-    <button type="button" class="btn claro" style="width:auto;padding:11px 18px;display:inline-flex;gap:8px" onclick="document.getElementById('anexo-arquivo').click()">${ico('camera','ic mini')}Adicionar foto</button>
+    <div class="btn-linha" style="flex-wrap:wrap">
+      <button type="button" class="btn claro" style="width:auto;padding:11px 18px;display:inline-flex;gap:8px" onclick="document.getElementById('anexo-camera').click()">${ico('camera','ic mini')}Tirar foto</button>
+      <button type="button" class="btn claro" style="width:auto;padding:11px 18px;display:inline-flex;gap:8px" onclick="document.getElementById('anexo-arquivo').click()">${ico('galeria','ic mini')}Da galeria</button>
+    </div>
     <p class="dica">Guardada comprimida, pronta pra mostrar no consultório.</p>`;
 }
 async function carregarAnexos(dono){
@@ -1863,15 +1897,22 @@ function enviarAnexo(ev){
   const arquivo = ev.target.files[0]; ev.target.value='';
   if(!arquivo) return;
   if(!arquivo.type.startsWith('image/')) return aviso('Escolha uma imagem.');
-  aviso('Comprimindo a foto…');
+  // Miniatura "carregando" no lugar onde a foto vai aparecer, em vez de toast.
+  const dono = anexoDonoAtual;
+  const espera = document.createElement('div');
+  espera.className = 'anexo-esqueleto osso'; espera.setAttribute('role','status'); espera.setAttribute('aria-label','Preparando a foto');
+  $('#lista-anexos')?.append(espera);
   Promise.all([comprimirAdaptativo(arquivo), comprimirMiniatura(arquivo)])
     .then(([imagem,miniatura])=>{
-      const anexo = { id:uid(), dono:anexoDonoAtual, imagem, miniatura, autor:meuNome() };
-      anexosAtual = [...anexosAtual, anexo]; desenhaAnexos();
+      espera.remove();
+      if(donosDescartados.has(dono)) return;          // folha descartada enquanto comprimia
+      const anexo = { id:uid(), dono, imagem, miniatura, autor:meuNome() };
+      if(dono===donoProvisorio) fotosNoProvisorio++;
       semTravar(Store.salvarAnexo(anexo));
+      if(anexoDonoAtual===dono){ anexosAtual = [...anexosAtual, anexo]; desenhaAnexos(); }
       aviso('Foto guardada');
     })
-    .catch(()=>aviso('Não consegui ler essa imagem.'));
+    .catch(()=>{ espera.remove(); aviso('Não consegui ler essa imagem.'); });
 }
 function apagarAnexo(id){
   const foto = anexosAtual.find(a=>a.id===id); if(!foto) return;

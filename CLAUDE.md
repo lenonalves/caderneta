@@ -354,9 +354,20 @@ do `index.html`:
 - **`anexos` fica fora de `LISTAS`** — não é streamada por `Store.ouvir()`. É lida sob demanda
   (`Store.listarAnexos(dono)`, uma consulta pontual com `where('dono','==',dono)`, não um listener) só
   quando um recado ou consulta específico é aberto, via `carregarAnexos()`. Se entrasse no fluxo ao vivo,
-  abrir o mural baixaria todas as fotos de todo mundo de uma vez. Por isso também um item **novo** (ainda
-  sem `id`) não pode receber fotos — `blocoAnexos(id)` mostra um aviso pedindo para salvar primeiro, em vez
-  de inventar um `dono` provisório.
+  abrir o mural baixaria todas as fotos de todo mundo de uma vez.
+- **Foto já na criação (dono provisório):** consulta ou recado **novo** ganha o `id` na hora em que a folha
+  abre (`prepararAnexos(tipo, id)`), e esse mesmo id vai para `salvarConsulta`/`salvarRecado`. As fotos são
+  gravadas com esse `dono` antes do item existir no banco — nada em `store-firestore.js` nem em
+  `firestore.rules` exige o documento-pai. Enquanto não salvar, `donoProvisorio` guarda esse dono: foto
+  tirada conta como "não salvo" em `retratoFolha()` (fechar pergunta "Descartar?"), e se a folha for
+  descartada, `fecharFolha()` → `limparProvisorio()` chama `Store.apagarAnexosDe(dono)`. Os `salvar*()`
+  zeram `donoProvisorio` **antes** de chamar `fecharFolha()` — inverter essa ordem apagaria as fotos de um
+  item recém-salvo. Foto que termina de comprimir depois do descarte é jogada fora (`donosDescartados`).
+  Limite conhecido: se o app for morto com uma folha nova aberta e foto tirada, sobra um anexo órfão (não
+  há como achá-los sem baixar a coleção inteira).
+- **Dois botões, não um:** "Tirar foto" (`capture="environment"`, abre a câmera direto) e "Da galeria" (sem
+  `capture`) — com `capture` sozinho o Android não oferece a galeria, e às vezes a receita já foi
+  fotografada antes. Enquanto comprime, uma `.anexo-esqueleto` aparece no lugar da miniatura.
 - **Cada anexo guarda duas imagens**: `imagem` (a foto comprimida) e `miniatura` (compressão bem mais
   agressiva, poucos KB) — a grade de anexos usa só a miniatura; a imagem cheia só é buscada quando o usuário
   toca para abrir em tela cheia (`verFoto()` / `#visor-foto`).

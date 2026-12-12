@@ -76,9 +76,8 @@ Os campos que mais importam:
 
 Não precisa escrever bonito. Escreva rápido.
 
-Tem receita ou pedido de exame? Salve a consulta primeiro e depois toque em
-**Adicionar foto** — dá pra tirar a foto ali na hora, sem precisar guardar no
-rolo do celular.
+Tem receita ou pedido de exame? Toque em **Tirar foto** ali mesmo, sem precisar
+salvar antes nem guardar no rolo do celular.
 
 ### 2. Marcar que deu o remédio
 
@@ -156,8 +155,9 @@ consulta com a data lá na frente (marcou mas ainda não foi), ela aparece
 sozinha em "Vem aí" e na Agenda — não precisa cadastrar de novo como
 compromisso. Só some de "Última consulta" até o dia chegar.
 
-**Fotos só depois de salvar.** Num recado ou consulta novo, salve primeiro — a
-opção de anexar foto aparece depois, ao reabrir o registro já salvo.
+**Foto já na hora.** Numa consulta ou recado novo, dá pra tirar a foto da receita
+antes de salvar: **Tirar foto** abre a câmera, **Da galeria** pega uma que você já
+tirou. Se fechar sem salvar e escolher **Descartar**, a foto vai embora junto.
 
 **Apagar apaga dos dois celulares.** Não é só do seu. Por isso, depois de apagar, aparece
 embaixo um aviso com **Desfazer** por alguns segundos — tocou sem querer, é só tocar
